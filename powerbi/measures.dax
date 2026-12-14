@@ -1,0 +1,70 @@
+// DAX measures for the NBA scoring model.
+// Create each one in Power BI Desktop: select the fact_player_season table,
+// then Modeling > New measure, and paste one block at a time.
+// Expected values for checking each measure are in powerbi/README.md.
+
+Player Seasons =
+COUNTROWS ( fact_player_season )
+
+Players =
+DISTINCTCOUNT ( fact_player_season[player_id] )
+
+Avg PPG =
+AVERAGE ( fact_player_season[points_per_game] )
+
+// Points per game is a per-game average, so multiply by games to get season totals.
+Total Points =
+SUMX ( fact_player_season, fact_player_season[points_per_game] * fact_player_season[games] )
+
+Total Games =
+SUM ( fact_player_season[games] )
+
+// Games-weighted PPG: players who played more games count for more.
+Weighted PPG =
+DIVIDE ( [Total Points], [Total Games] )
+
+All-Star PPG =
+CALCULATE ( [Avg PPG], fact_player_season[all_star] = 1 )
+
+Non All-Star PPG =
+CALCULATE ( [Avg PPG], fact_player_season[all_star] = 0 )
+
+All-Star Share % =
+DIVIDE (
+    CALCULATE ( [Player Seasons], fact_player_season[all_star] = 1 ),
+    [Player Seasons]
+)
+
+Starter Rate % =
+DIVIDE ( SUM ( fact_player_season[games_started] ), [Total Games] )
+
+// Previous season's Avg PPG, using the season number in dim_season
+// (the data has seasons, not dates, so this replaces SAMEPERIODLASTYEAR).
+Avg PPG Prev Season =
+VAR CurrentYear = MAX ( dim_season[start_year] )
+RETURN
+    CALCULATE (
+        [Avg PPG],
+        REMOVEFILTERS ( dim_season ),
+        dim_season[start_year] = CurrentYear - 1
+    )
+
+PPG YoY % =
+VAR Prev = [Avg PPG Prev Season]
+RETURN
+    IF ( NOT ISBLANK ( Prev ), DIVIDE ( [Avg PPG] - Prev, Prev ) )
+
+// Only rows with a reported salary go in BOTH the numerator and the denominator.
+// Without the filter, points from players with no salary inflate the result (85.4 vs 81.9).
+Points per $1M Salary =
+CALCULATE (
+    DIVIDE ( [Total Points], SUM ( fact_player_season[salary] ) / 1000000 ),
+    NOT ISBLANK ( fact_player_season[salary] )
+)
+
+// Rank players by Avg PPG within whatever is selected on the page (season, team, position).
+Player PPG Rank =
+IF (
+    HASONEVALUE ( dim_player[player_name] ),
+    RANKX ( ALLSELECTED ( dim_player[player_name] ), [Avg PPG], , DESC, DENSE )
+)
